@@ -3,144 +3,139 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
-    <title>Zombie Galaxy: Fix 800 Pts</title>
+    <title>Zombie Galaxy: Ultra Stable Edition</title>
     <style>
-        body { text-align: center; background: #000; color: #fff; font-family: 'Segoe UI', sans-serif; overflow: hidden; margin: 0; touch-action: none; }
-        canvas { display: block; margin: 0 auto; width: 100vw; height: 100vh; max-width: 500px; background: #000; cursor: crosshair; }
-        #ui { position: absolute; top: 10px; left: 50%; transform: translateX(-50%); background: rgba(0,0,0,0.85); padding: 10px; border: 1px solid #00f2ff; border-radius: 8px; z-index: 10; font-size: 14px; width: 240px; }
-        .overlay { position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%); background: rgba(10, 10, 10, 0.98); border: 2px solid #00f2ff; z-index: 100; border-radius: 15px; padding: 30px; display: none; }
-        .game-btn { background: #222; color: white; border: 1px solid #444; padding: 12px; cursor: pointer; width: 100%; font-weight: bold; margin-top: 10px; }
+        body { text-align: center; background: #000; color: #fff; font-family: sans-serif; overflow: hidden; margin: 0; touch-action: none; }
+        canvas { display: block; margin: 0 auto; width: 100vw; height: 100vh; max-width: 500px; background: #000; }
+        #ui { position: absolute; top: 10px; left: 50%; transform: translateX(-50%); background: rgba(0,0,0,0.8); padding: 8px; border-radius: 5px; border: 1px solid #00f2ff; z-index: 10; pointer-events: none; }
     </style>
 </head>
 <body>
-    <div id="menu-principal" class="overlay" style="display: block;">
-        <h1>ZOMBIE GALAXY</h1>
-        <button class="game-btn" onclick="iniciarMision()">INICIAR MISIÓN</button>
-    </div>
-    <div id="ui">VIDA: <span id="hp-display">❤️❤️❤️</span> | PTS: <span id="score">0</span></div>
+    <div id="ui">VIDA: <span id="hp-display">❤️❤️❤️</span> | PTS: <span id="score-display">0</span></div>
     <canvas id="gameCanvas" width="500" height="750"></canvas>
 
     <script>
         const canvas = document.getElementById("gameCanvas");
         const ctx = canvas.getContext("2d");
 
-        // --- AUDIO ---
-        const audioCtx = new (window.AudioContext || window.webkitAudioContext)();
-        function playSound(freq, vol) {
-            try { if (audioCtx.state === 'suspended') audioCtx.resume(); const osc = audioCtx.createOscillator(); const gain = audioCtx.createGain(); osc.type = 'sawtooth'; osc.frequency.setValueAtTime(freq, audioCtx.currentTime); gain.gain.setValueAtTime(vol, audioCtx.currentTime); gain.gain.linearRampToValueAtTime(0, audioCtx.currentTime + 0.1); osc.connect(gain); gain.connect(audioCtx.destination); osc.start(); osc.stop(audioCtx.currentTime + 0.1); } catch(e) {}
-        }
-
         // --- IMÁGENES ---
         const imgPlayer = new Image(); imgPlayer.src = "https://st2.depositphotos.com/1557108/7860/v/450/depositphotos_78608032-stock-illustration-navy-seal-running-sprite.jpg";
         const imgZombies = new Image(); imgZombies.src = "https://opengameart.org/sites/default/files/Screen%20Shot%202014-11-13%20at%2009.42.09_1.png";
         const imgBoss = new Image(); imgBoss.src = "https://st2.depositphotos.com/1000792/7862/v/450/depositphotos_78625540-stock-illustration-zombie-with-gun.jpg";
 
-        let iniciado = false, score = 0, frames = 0, hp = 10;
+        // --- VARIABLES DE ESTADO ---
+        let score = 0, frames = 0, hp = 10;
         let bullets = [], enemies = [], eBullets = [];
         let player = { x: 220, y: 650, w: 60, h: 60 };
-        let boss = { active: false, x: 170, y: -200, w: 160, h: 160, hp: 100, dir: 1, visible: false };
+        let boss = { active: false, x: 170, y: -200, w: 160, h: 160, hp: 100, max: 100, dir: 1 };
 
-        function iniciarMision() {
-            document.getElementById("menu-principal").style.display = "none";
-            iniciado = true;
-            requestAnimationFrame(loop);
-        }
-
+        // --- CONTROL ---
         canvas.addEventListener("mousemove", (e) => {
             const rect = canvas.getBoundingClientRect();
-            player.x = (e.clientX - rect.left) * (canvas.width / rect.width) - player.w / 2;
+            player.x = (e.clientX - rect.left) * (500 / rect.width) - player.w / 2;
         });
+        canvas.addEventListener("touchmove", (e) => {
+            const rect = canvas.getBoundingClientRect();
+            player.x = (e.touches[0].clientX - rect.left) * (500 / rect.width) - player.w / 2;
+        }, {passive: false});
 
         function actualizar() {
             frames++;
-            // Disparo automático
-            if (frames % 15 === 0) {
-                bullets.push({ x: player.x + 28, y: player.y });
-                playSound(800, 0.02);
-            }
-            bullets = bullets.filter(b => { b.y -= 10; return b.y > -20; });
+            
+            // Disparos
+            if (frames % 15 === 0) bullets.push({ x: player.x + 28, y: player.y });
+            bullets.forEach((b, i) => { b.y -= 10; if(b.y < -20) bullets.splice(i, 1); });
 
-            // LOGICA DEL BOSS (Aquí estaba el error)
-            if (score >= 800 && !boss.visible) {
+            // El momento crítico: Los 800 puntos
+            if (score >= 800 && boss.active === false && boss.hp > 0) {
                 boss.active = true;
-                boss.visible = true;
             }
 
-            // Generar zombies siempre
+            // Enemigos normales (No se detienen nunca)
             if (frames % 50 === 0) {
-                enemies.push({ x: Math.random() * 440, y: -60, canShoot: Math.random() > 0.7 });
+                enemies.push({ x: Math.random() * 440, y: -60, shoot: Math.random() > 0.7 });
             }
 
-            enemies = enemies.filter(en => {
+            enemies.forEach((en, i) => {
                 en.y += 3;
-                if (en.canShoot && frames % 100 === 0) eBullets.push({ x: en.x + 25, y: en.y + 50 });
+                // Disparo enemigo
+                if (en.shoot && frames % 100 === 0) eBullets.push({ x: en.x + 25, y: en.y + 40 });
                 
-                // Colisión con jugador (Desaparece el zombie)
-                if (en.x < player.x + player.w && en.x + 50 > player.x && en.y < player.y + player.h && en.y + 60 > player.y) {
-                    hp -= 2; playSound(200, 0.2); actualizarUI(); return false;
+                // Colisión zombie con jugador
+                if (en.x < player.x + 50 && en.x + 50 > player.x && en.y < player.y + 50 && en.y + 60 > player.y) {
+                    hp -= 2; enemies.splice(i, 1);
                 }
 
-                let hit = false;
-                bullets = bullets.filter(b => {
+                // Colisión bala con zombie
+                bullets.forEach((b, bi) => {
                     if (b.x > en.x && b.x < en.x + 50 && b.y > en.y && b.y < en.y + 60) {
-                        score += 50; playSound(400, 0.05); hit = true; return false;
+                        score += 50; enemies.splice(i, 1); bullets.splice(bi, 1);
                     }
-                    return true;
                 });
-                return !hit && en.y < 750;
+                if(en.y > 750) { enemies.splice(i, 1); hp -= 1; }
             });
 
+            // Lógica del Boss corregida
             if (boss.active) {
-                if (boss.y < 60) boss.y += 1;
-                boss.x += 2 * boss.dir;
+                if (boss.y < 60) boss.y += 2;
+                boss.x += 3 * boss.dir;
                 if (boss.x > 340 || boss.x < 0) boss.dir *= -1;
-                
-                // Recibir daño el Boss
-                bullets = bullets.filter(b => {
+
+                // Daño al Boss
+                bullets.forEach((b, bi) => {
                     if (b.x > boss.x && b.x < boss.x + boss.w && b.y > boss.y && b.y < boss.y + boss.h) {
-                        boss.hp--; playSound(150, 0.05);
-                        if (boss.hp <= 0) { boss.active = false; score += 1000; }
-                        return false;
+                        boss.hp -= 1; bullets.splice(bi, 1);
+                        if (boss.hp <= 0) { boss.active = false; score += 2000; }
                     }
-                    return true;
                 });
             }
 
-            eBullets = eBullets.filter(eb => {
+            eBullets.forEach((eb, i) => {
                 eb.y += 6;
                 if (eb.x > player.x && eb.x < player.x + player.w && eb.y > player.y && eb.y < player.y + player.h) {
-                    hp--; playSound(200, 0.1); actualizarUI(); return false;
+                    hp -= 1; eBullets.splice(i, 1);
                 }
-                return eb.y < 750;
+                if(eb.y > 750) eBullets.splice(i, 1);
             });
 
             if (hp <= 0) location.reload();
-            document.getElementById("score").innerText = score;
+            document.getElementById("score-display").innerText = score;
+            actualizarUI();
         }
 
         function dibujar() {
-            ctx.fillStyle = "#000"; ctx.fillRect(0, 0, canvas.width, canvas.height);
-            ctx.drawImage(imgPlayer, player.x, player.y, player.w, player.h);
+            ctx.clearRect(0, 0, 500, 750);
             
+            // Jugador
+            ctx.drawImage(imgPlayer, player.x, player.y, player.w, player.h);
+
+            // Zombies
             enemies.forEach(en => {
                 ctx.drawImage(imgZombies, 0, 0, 110, 150, en.x, en.y, 50, 60);
-                if (en.canShoot) { ctx.fillStyle = "rgba(255,0,0,0.3)"; ctx.fillRect(en.x, en.y, 50, 60); }
+                if(en.shoot) { ctx.fillStyle = "rgba(255,0,0,0.4)"; ctx.fillRect(en.x, en.y, 50, 60); }
             });
 
+            // Boss con barra de vida segura
             if (boss.active) {
                 ctx.drawImage(imgBoss, boss.x, boss.y, boss.w, boss.h);
-                ctx.fillStyle = "red"; ctx.fillRect(boss.x, boss.y - 10, (boss.hp / 100) * boss.w, 5);
+                ctx.fillStyle = "red";
+                let lifeWidth = (boss.hp / boss.max) * boss.w;
+                if(!isNaN(lifeWidth)) ctx.fillRect(boss.x, boss.y - 15, lifeWidth, 10);
             }
 
+            // Balas
             ctx.fillStyle = "#00f2ff"; bullets.forEach(b => ctx.fillRect(b.x, b.y, 4, 15));
-            ctx.fillStyle = "#ff0000"; eBullets.forEach(eb => ctx.fillRect(eb.x, eb.y, 8, 8));
+            ctx.fillStyle = "red"; eBullets.forEach(eb => ctx.beginPath() || ctx.arc(eb.x, eb.y, 5, 0, 7) || ctx.fill());
         }
 
         function loop() {
-            if (iniciado) {
+            try {
                 actualizar();
                 dibujar();
                 requestAnimationFrame(loop);
+            } catch(e) {
+                console.error("Error en loop:", e);
+                requestAnimationFrame(loop); // Si hay error, salta al siguiente frame en lugar de congelar
             }
         }
 
@@ -148,6 +143,8 @@
             let h = ""; for(let i=0; i<Math.max(0, Math.ceil(hp/2)); i++) h += "❤️";
             document.getElementById("hp-display").innerText = h || "💀";
         }
+
+        loop();
     </script>
 </body>
 </html>
